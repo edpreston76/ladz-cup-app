@@ -130,9 +130,13 @@ const lightFlagText = new Set([
 
 let state = null;
 let currentView = "leaderboard";
+let rosterPlayerId = localStorage.getItem("ladzCupRosterPlayer") || "";
 let filters = {
   group: "all",
   owner: "all",
+  fixtureRound: "all",
+  rosterGroup: "all",
+  rosterSearch: "",
   status: "all",
   search: ""
 };
@@ -163,11 +167,27 @@ function teamById(id) {
   return state.teams.find((team) => team.id === id);
 }
 
+function fixtureSide(fixture, side) {
+  const teamId = fixture[`${side}TeamId`];
+  const team = teamById(teamId);
+  if (team) return team;
+  return {
+    id: `${fixture.id}-${side}-placeholder`,
+    name: fixture[`${side}Placeholder`] || "TBD",
+    code: "TBD",
+    placeholder: true,
+    ownerId: null
+  };
+}
+
 function fixtureTeams(fixture) {
-  return [teamById(fixture.homeTeamId), teamById(fixture.awayTeamId)];
+  return [fixtureSide(fixture, "home"), fixtureSide(fixture, "away")];
 }
 
 function crest(team) {
+  if (team?.placeholder) {
+    return `<span class="crest" title="${escapeHtml(team.name)}">${escapeHtml(team.code || "TBD")}</span>`;
+  }
   const style = [
     `--flag:${flagStyles[team?.id] || "linear-gradient(135deg, var(--grass), #1f9a7b 52%, var(--gold))"}`,
     lightFlagText.has(team?.id) ? "--flag-ink:#182033" : ""
@@ -179,7 +199,7 @@ function crest(team) {
 
 function teamCell(team) {
   if (!team) return `<span class="muted">TBD</span>`;
-  return `<span class="team-cell">${crest(team)}<span>${escapeHtml(team.name)}</span></span>`;
+  return `<span class="team-cell ${team.placeholder ? "placeholder-team" : ""}">${crest(team)}<span>${escapeHtml(team.name)}</span></span>`;
 }
 
 function playerCell(player) {
@@ -243,6 +263,9 @@ async function api(path, options = {}) {
 async function loadState() {
   try {
     state = await api("/api/state");
+    if (!rosterPlayerId || !state.players.some((player) => player.id === rosterPlayerId)) {
+      rosterPlayerId = state.players[0]?.id || "";
+    }
     title.textContent = state.tournament.name;
     subtitle.textContent = `${state.tournament.competitionName} ${state.tournament.year}`;
     syncText.textContent = `Updated ${new Date(state.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
@@ -259,6 +282,7 @@ function render() {
   const views = {
     leaderboard: renderLeaderboard,
     draft: renderDraft,
+    rosters: renderRosters,
     results: renderResults,
     players: renderPlayers,
     teams: renderTeams,
@@ -378,11 +402,48 @@ function scoringSummary() {
   `;
 }
 
+function fixtureRoundOptions() {
+  const rounds = [...new Set(state.fixtures.map((fixture) => fixture.round))];
+  return [["all", "All rounds"], ...rounds.map((round) => [round, round])];
+}
+
+function teamSelectOptions(selectedTeamId, placeholderLabel = "No team yet") {
+  return [
+    ["", placeholderLabel],
+    ...state.teams
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((team) => [team.id, team.name])
+  ].map(([value, label]) => `<option value="${value}" ${String(value) === String(selectedTeamId || "") ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
+}
+
+function fixtureSideEditor(fixture, side) {
+  const entity = fixtureSide(fixture, side);
+  const teamId = fixture[`${side}TeamId`] || "";
+  if (fixture.stage === "group") {
+    return teamCell(entity);
+  }
+
+  return `
+    <div class="fixture-side">
+      ${teamCell(entity)}
+      <select class="fixture-team-select ${side}-team-select" aria-label="${side} team">
+        ${teamSelectOptions(teamId, fixture[`${side}Placeholder`] || "No team yet")}
+      </select>
+    </div>
+  `;
+}
+
+function fixtureLabel(fixture) {
+  const [home, away] = fixtureTeams(fixture);
+  return `${fixture.round}: ${home.name} v ${away.name}`;
+}
+
 function renderResults() {
   const visibleFixtures = filterFixtures().sort((a, b) => new Date(a.kickoff) - new Date(b.kickoff));
   const controls = `
     <div class="toolbar">
-      ${select("group-filter", ["all", ...Object.keys(state.derived.standings)].map((group) => [group, group === "all" ? "All groups" : `Group ${group}`]), filters.group)}
+      ${select("fixture-round-filter", fixtureRoundOptions(), filters.fixtureRound)}
       ${select("status-filter", [["all", "All status"], ["scheduled", "Scheduled"], ["live", "Live"], ["completed", "Completed"], ["postponed", "Postponed"]], filters.status)}
       ${select("owner-filter", [["all", "All owners"], ["none", "Unowned"], ...state.players.map((player) => [player.id, player.name])], filters.owner)}
       <button id="save-visible-results" class="btn primary">Save Visible</button>
@@ -397,7 +458,7 @@ function renderResults() {
           <strong>${escapeHtml(fixture.round)}</strong>
           <div class="muted">${formatDate(fixture.kickoff)}</div>
         </td>
-        <td>${teamCell(home)}</td>
+        <td>${fixtureSideEditor(fixture, "home")}</td>
         <td>
           <div class="result-score">
             <input class="mini-input result-home" type="number" value="${fixture.homeScore ?? ""}" aria-label="${escapeHtml(home.name)} score" />
@@ -405,7 +466,7 @@ function renderResults() {
             <input class="mini-input result-away" type="number" value="${fixture.awayScore ?? ""}" aria-label="${escapeHtml(away.name)} score" />
           </div>
         </td>
-        <td>${teamCell(away)}</td>
+        <td>${fixtureSideEditor(fixture, "away")}</td>
         <td>${select(`result-status-${fixture.id}`, [["scheduled", "Scheduled"], ["live", "Live"], ["completed", "Completed"], ["postponed", "Postponed"]], fixture.status)}</td>
         <td>
           <div class="result-actions">
@@ -465,6 +526,80 @@ function renderDraft() {
     <div class="view-stack">
       ${panel("Draft Board", table(["Round", "Pick", "Player", "Team", "Group", "Rank", "Odds"], rows))}
       ${panel("Pre-Draft Ranking", table(["Rank", "Team", "Group", "Odds", "Status"], availableRows))}
+    </div>
+  `;
+}
+
+function renderRosters() {
+  const selectedPlayer = playerById(rosterPlayerId) || state.players[0];
+  const rosterTeams = state.teams
+    .filter((team) => team.ownerId === selectedPlayer?.id)
+    .sort((a, b) => (a.rank || 999) - (b.rank || 999));
+  const filteredTeams = state.teams
+    .filter((team) => {
+      if (filters.rosterGroup !== "all" && team.group !== filters.rosterGroup) return false;
+      if (filters.rosterSearch && !team.name.toLowerCase().includes(filters.rosterSearch.toLowerCase())) return false;
+      return true;
+    })
+    .sort((a, b) => (a.rank || 999) - (b.rank || 999));
+
+  const rosterCards = rosterTeams
+    .map((team) => `
+      <div class="roster-chip">
+        ${teamCell(team)}
+        <button class="tiny-btn roster-action" data-team-id="${team.id}" data-owner-id="">Remove</button>
+      </div>
+    `)
+    .join("");
+
+  const rows = filteredTeams.map((team) => {
+    const owner = playerById(team.ownerId);
+    const selectedOwnsTeam = team.ownerId === selectedPlayer?.id;
+    const actionLabel = selectedOwnsTeam ? "Remove" : team.ownerId ? `Move to ${selectedPlayer.name}` : `Add to ${selectedPlayer.name}`;
+    const actionOwnerId = selectedOwnsTeam ? "" : selectedPlayer.id;
+    return `
+      <tr>
+        <td>${teamCell(team)}</td>
+        <td>Group ${team.group}</td>
+        <td>${team.rank || "-"}</td>
+        <td>${team.odds ? `+${team.odds}` : "-"}</td>
+        <td>${owner ? playerCell(owner) : `<span class="pill">Available</span>`}</td>
+        <td><button class="btn roster-action" data-team-id="${team.id}" data-owner-id="${actionOwnerId}">${escapeHtml(actionLabel)}</button></td>
+      </tr>
+    `;
+  });
+
+  return `
+    <div class="view-stack">
+      ${panel("Build Rosters", `
+        <div class="entry-help">
+          <div class="entry-step"><strong>1. Pick a player</strong><span class="muted">Choose whose roster you are building.</span></div>
+          <div class="entry-step"><strong>2. Add countries</strong><span class="muted">Use Add or Move on any country row.</span></div>
+          <div class="entry-step"><strong>3. Check totals</strong><span class="muted">The leaderboard updates as rosters change.</span></div>
+        </div>
+      `)}
+      ${panel("Selected Roster", `
+        <div class="roster-summary">
+          <div class="roster-target">
+            <label>Player${select("roster-player", state.players.map((player) => [player.id, player.name]), selectedPlayer?.id)}</label>
+            <div class="stat-card">
+              <div class="stat-label">Roster Size</div>
+              <div class="stat-value">${rosterTeams.length}</div>
+              <div class="stat-note">${selectedPlayer?.name || "Player"} currently owns ${rosterTeams.length} countries</div>
+            </div>
+          </div>
+          <div class="roster-teams">
+            ${rosterCards || `<div class="empty"><strong>No teams selected</strong></div>`}
+          </div>
+        </div>
+      `)}
+      ${panel("Country Picker", `
+        <div class="toolbar">
+          ${select("roster-group-filter", [["all", "All groups"], ...Object.keys(state.derived.standings).map((group) => [group, `Group ${group}`])], filters.rosterGroup)}
+          <input id="roster-search" placeholder="Search countries" value="${escapeHtml(filters.rosterSearch)}" />
+        </div>
+        ${table(["Country", "Group", "Rank", "Odds", "Current Owner", ""], rows)}
+      `)}
     </div>
   `;
 }
@@ -568,7 +703,7 @@ function renderTeams() {
 function filterFixtures() {
   return state.fixtures.filter((fixture) => {
     const [home, away] = fixtureTeams(fixture);
-    if (filters.group !== "all" && fixture.group !== filters.group) return false;
+    if (filters.fixtureRound !== "all" && fixture.round !== filters.fixtureRound) return false;
     if (filters.status !== "all" && fixture.status !== filters.status) return false;
     if (filters.owner !== "all") {
       const ownerIds = [home?.ownerId || "none", away?.ownerId || "none"];
@@ -581,7 +716,7 @@ function filterFixtures() {
 function renderFixtures() {
   const controls = `
     <div class="toolbar">
-      ${select("group-filter", ["all", ...Object.keys(state.derived.standings)].map((group) => [group, group === "all" ? "All groups" : `Group ${group}`]), filters.group)}
+      ${select("fixture-round-filter", fixtureRoundOptions(), filters.fixtureRound)}
       ${select("status-filter", [["all", "All status"], ["scheduled", "Scheduled"], ["live", "Live"], ["completed", "Completed"], ["postponed", "Postponed"]], filters.status)}
       ${select("owner-filter", [["all", "All owners"], ["none", "Unowned"], ...state.players.map((player) => [player.id, player.name])], filters.owner)}
     </div>
@@ -596,7 +731,7 @@ function renderFixtures() {
       return `
         <tr>
           <td>${formatDate(fixture.kickoff)}</td>
-          <td>Group ${fixture.group}</td>
+          <td>${escapeHtml(fixture.round)}</td>
           <td>${teamCell(home)}</td>
           <td><strong>${result}</strong></td>
           <td>${teamCell(away)}</td>
@@ -658,11 +793,11 @@ function renderAdmin() {
       ${panel("Manual Result", `
         <div class="form-grid">
           <label>Fixture${select("fixture-select", state.fixtures.map((fixture) => {
-            const fixtureHome = teamById(fixture.homeTeamId);
-            const fixtureAway = teamById(fixture.awayTeamId);
-            return [fixture.id, `${fixture.round}: ${fixtureHome.name} v ${fixtureAway.name}`];
+            return [fixture.id, fixtureLabel(fixture)];
           }), selectedFixture?.id)}</label>
           <label>Status${select("fixture-status", [["scheduled", "Scheduled"], ["live", "Live"], ["completed", "Completed"], ["postponed", "Postponed"]], selectedFixture?.status)}</label>
+          <label>Home team<select id="admin-home-team">${teamSelectOptions(selectedFixture?.homeTeamId, home?.name || "No team yet")}</select></label>
+          <label>Away team<select id="admin-away-team">${teamSelectOptions(selectedFixture?.awayTeamId, away?.name || "No team yet")}</select></label>
           <label>${home?.name || "Home"}<input id="home-score" type="number" value="${selectedFixture?.homeScore ?? ""}" /></label>
           <label>${away?.name || "Away"}<input id="away-score" type="number" value="${selectedFixture?.awayScore ?? ""}" /></label>
         </div>
@@ -701,6 +836,10 @@ function bindViewEvents() {
     filters.group = event.target.value;
     render();
   });
+  document.querySelector("#fixture-round-filter")?.addEventListener("change", (event) => {
+    filters.fixtureRound = event.target.value;
+    render();
+  });
   document.querySelector("#status-filter")?.addEventListener("change", (event) => {
     filters.status = event.target.value;
     render();
@@ -711,6 +850,19 @@ function bindViewEvents() {
   });
   document.querySelector("#team-search")?.addEventListener("input", (event) => {
     filters.search = event.target.value;
+    render();
+  });
+  document.querySelector("#roster-player")?.addEventListener("change", (event) => {
+    rosterPlayerId = event.target.value;
+    localStorage.setItem("ladzCupRosterPlayer", rosterPlayerId);
+    render();
+  });
+  document.querySelector("#roster-group-filter")?.addEventListener("change", (event) => {
+    filters.rosterGroup = event.target.value;
+    render();
+  });
+  document.querySelector("#roster-search")?.addEventListener("input", (event) => {
+    filters.rosterSearch = event.target.value;
     render();
   });
   document.querySelector("#save-tournament")?.addEventListener("click", saveTournament);
@@ -734,6 +886,9 @@ function bindViewEvents() {
   });
   document.querySelectorAll(".reset-result-row").forEach((button) => {
     button.addEventListener("click", () => resetResultRow(button.dataset.fixtureId));
+  });
+  document.querySelectorAll(".roster-action").forEach((button) => {
+    button.addEventListener("click", () => assignTeamOwner(button.dataset.teamId, button.dataset.ownerId));
   });
 }
 
@@ -822,6 +977,8 @@ async function saveResult() {
       method: "PATCH",
       body: JSON.stringify({
         status: document.querySelector("#fixture-status").value,
+        homeTeamId: document.querySelector("#admin-home-team").value,
+        awayTeamId: document.querySelector("#admin-away-team").value,
         homeScore: document.querySelector("#home-score").value,
         awayScore: document.querySelector("#away-score").value
       })
@@ -831,9 +988,13 @@ async function saveResult() {
 
 function readResultRow(fixtureId) {
   const row = document.querySelector(`[data-fixture-row="${CSS.escape(fixtureId)}"]`);
+  const homeTeamSelect = row.querySelector(".home-team-select");
+  const awayTeamSelect = row.querySelector(".away-team-select");
   return {
     id: fixtureId,
     status: row.querySelector(`#result-status-${CSS.escape(fixtureId)}`).value,
+    ...(homeTeamSelect ? { homeTeamId: homeTeamSelect.value } : {}),
+    ...(awayTeamSelect ? { awayTeamId: awayTeamSelect.value } : {}),
     homeScore: row.querySelector(".result-home").value,
     awayScore: row.querySelector(".result-away").value
   };
@@ -881,6 +1042,17 @@ async function saveVisibleResults() {
   } catch (error) {
     setResultsMessage(error.message, true);
   }
+}
+
+async function assignTeamOwner(teamId, ownerId) {
+  state = await api(`/api/teams/${encodeURIComponent(teamId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      ownerId,
+      finish: teamById(teamId)?.finish || ""
+    })
+  });
+  render();
 }
 
 async function saveTeam(teamId) {

@@ -3,7 +3,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createSeedState, slugify } from "./lib/seed.mjs";
+import { createSeedState, normalizeState, slugify } from "./lib/seed.mjs";
 import { calculateTournament } from "./lib/scoring.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,7 +29,12 @@ async function ensureStateFile() {
 
 async function loadState() {
   await ensureStateFile();
-  return JSON.parse(await readFile(dataFile, "utf8"));
+  const parsed = JSON.parse(await readFile(dataFile, "utf8"));
+  const normalized = normalizeState(parsed);
+  if (JSON.stringify(parsed) !== JSON.stringify(normalized)) {
+    await saveState(normalized);
+  }
+  return normalized;
 }
 
 async function saveState(state) {
@@ -56,6 +61,14 @@ function toNumberOrNull(value) {
   if (value === "" || value == null) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function applyFixtureUpdate(fixture, update) {
+  if ("status" in update) fixture.status = update.status;
+  if ("homeScore" in update) fixture.homeScore = toNumberOrNull(update.homeScore);
+  if ("awayScore" in update) fixture.awayScore = toNumberOrNull(update.awayScore);
+  if ("homeTeamId" in update) fixture.homeTeamId = update.homeTeamId || null;
+  if ("awayTeamId" in update) fixture.awayTeamId = update.awayTeamId || null;
 }
 
 async function syncProvider(state) {
@@ -157,9 +170,7 @@ async function handleApi(req, res, url) {
     for (const update of body.fixtures) {
       const fixture = state.fixtures.find((item) => item.id === update.id);
       if (!fixture) continue;
-      fixture.status = update.status;
-      fixture.homeScore = toNumberOrNull(update.homeScore);
-      fixture.awayScore = toNumberOrNull(update.awayScore);
+      applyFixtureUpdate(fixture, update);
     }
 
     await saveState(state);
@@ -173,9 +184,7 @@ async function handleApi(req, res, url) {
     const fixture = state.fixtures.find((item) => item.id === fixtureId);
     if (!fixture) return sendJson(res, 404, { error: "Fixture not found" });
 
-    fixture.status = body.status;
-    fixture.homeScore = toNumberOrNull(body.homeScore);
-    fixture.awayScore = toNumberOrNull(body.awayScore);
+    applyFixtureUpdate(fixture, body);
     await saveState(state);
     return sendJson(res, 200, calculateTournament(state));
   }

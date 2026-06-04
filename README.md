@@ -40,8 +40,10 @@ npm test
 
 - Public leaderboard
 - Draft board
+- Roster builder for assigning countries to players
 - Player/team breakdowns
 - Dedicated manual results entry screen
+- Knockout placeholder fixtures from Round of 32 through Final
 - Fixture table with filters
 - Admin scoring rules
 - Admin manual result editor
@@ -122,3 +124,21 @@ data/db.json
 ```
 
 For a hosted deployment with public editing, anyone with the URL can update results. If you later want private editing, add authentication or split public and editor URLs.
+
+## Match-Day Workflow
+
+Use `Rosters` before or during the draft:
+
+1. Pick a player.
+2. Search or filter countries.
+3. Click `Add`, `Move`, or `Remove`.
+4. Check the leaderboard and player pages.
+
+Use `Results` during the tournament:
+
+1. Filter to the group or knockout round.
+2. Enter scores.
+3. Set status to `Completed`.
+4. Save the row or save all visible rows.
+
+Knockout fixtures are included as placeholders. When the real countries are known, use the team dropdowns in the `Results` tab to replace placeholders like `Winner R32 1` with the actual country, then enter the result normally.
