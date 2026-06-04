@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ladz Cup 2026</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">LC</div>
+        <div>
+          <h1 id="app-title">Ladz Cup</h1>
+          <p id="app-subtitle">World Cup draft dashboard</p>
+        </div>
+      </div>
+      <div class="status-strip">
+        <span id="sync-dot" class="sync-dot"></span>
+        <span id="sync-text">Loading</span>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Primary">
+      <button class="tab is-active" data-view="leaderboard">Leaderboard</button>
+      <button class="tab" data-view="draft">Draft</button>
+      <button class="tab" data-view="results">Results</button>
+      <button class="tab" data-view="players">Players</button>
+      <button class="tab" data-view="teams">Teams</button>
+      <button class="tab" data-view="fixtures">Fixtures</button>
+      <button class="tab" data-view="admin">Admin</button>
+    </nav>
+
+    <main id="app" class="app-shell"></main>
+
+    <template id="empty-state">
+      <div class="empty">
+        <strong>No rows</strong>
+      </div>
+    </template>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

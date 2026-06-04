@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: ladz-cup-app
+    env: node
+    plan: starter
+    buildCommand: ""
+    startCommand: "node server.mjs"
+    envVars:
+      - key: DATA_DIR
+        value: /opt/render/project/src/data
+      - key: NODE_VERSION
+        value: 22
+    disk:
+      name: ladz-cup-data
+      mountPath: /opt/render/project/src/data
+      sizeGB: 1
